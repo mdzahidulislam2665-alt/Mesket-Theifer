@@ -1,0 +1,461 @@
+
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Oil Thief - The Chase Story</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101820;color:white;font-family:Arial;overflow:hidden;touch-action:none}
+header{
+height:52px;background:#172c3b;
+display:flex;align-items:center;justify-content:space-around;
+}
+button{border:0;border-radius:9px;padding:10px 14px;font-weight:bold}
+#start{background:#13ce82}
+#reset{background:#ffbd36}
+#score{color:#ffe16b;font-weight:bold}
+canvas{display:block;width:100%;height:calc(100dvh - 52px)}
+.controls{
+position:fixed;bottom:18px;width:100%;
+display:flex;justify-content:space-between;
+padding:0 18px;pointer-events:none;
+}
+.ctrl{
+pointer-events:auto;width:65px;height:65px;
+border-radius:50%;font-size:25px;
+background:#ffffff55;color:white;border:2px solid white;
+}
+</style>
+</head>
+<body>
+
+<header>
+<button id="start">▶ START</button>
+<span id="score">পয়েন্ট: ০</span>
+<button id="reset">↻ RESET</button>
+</header>
+
+<canvas id="game"></canvas>
+
+<div class="controls">
+<button class="ctrl" id="left">◀</button>
+<button class="ctrl" id="right">▶</button>
+</div>
+
+<script>
+const canvas=document.getElementById("game");
+const ctx=canvas.getContext("2d");
+
+let W,H,DPR;
+function resize(){
+ DPR=Math.min(devicePixelRatio||1,2);
+ W=innerWidth;
+ H=innerHeight-52;
+ canvas.width=W*DPR;
+ canvas.height=H*DPR;
+ ctx.setTransform(DPR,0,0,DPR,0,0);
+}
+resize();
+addEventListener("resize",resize);
+
+let phase="intro";
+let running=false;
+let gameOver=false;
+let frame=0;
+let score=0;
+let lane=1;
+let road=0;
+let cars=[];
+let bottles=[];
+let oil=0;
+let collected=0;
+let lastTime=0;
+
+const colors=["#df4239","#3479df","#e8ae2c"];
+
+function X(l){
+ return W*(.27+l*.23);
+}
+
+function rounded(x,y,w,h,r,color){
+ ctx.fillStyle=color;
+ ctx.beginPath();
+ ctx.roundRect(x,y,w,h,r);
+ ctx.fill();
+}
+
+function say(x,y,text){
+ ctx.font="bold 12px Arial";
+ let width=ctx.measureText(text).width+18;
+ rounded(x-width/2,y-25,width,25,8,"white");
+ ctx.fillStyle="#17212a";
+ ctx.textAlign="center";
+ ctx.fillText(text,x,y-8);
+ ctx.beginPath();
+ ctx.moveTo(x-5,y);
+ ctx.lineTo(x+5,y);
+ ctx.lineTo(x,y+7);
+ ctx.fill();
+}
+
+function drawRoad(){
+ ctx.fillStyle="#579b49";
+ ctx.fillRect(0,0,W,H);
+
+ ctx.fillStyle="#30343a";
+ ctx.fillRect(W*.17,0,W*.66,H);
+
+ ctx.fillStyle="#eeeeee";
+ ctx.fillRect(W*.17,0,4,H);
+ ctx.fillRect(W*.83-4,0,4,H);
+
+ ctx.strokeStyle="white";
+ ctx.lineWidth=3;
+ ctx.setLineDash([35,30]);
+ ctx.lineDashOffset=-road;
+ ctx.beginPath();
+ ctx.moveTo(W*.39,0);
+ ctx.lineTo(W*.39,H);
+ ctx.moveTo(W*.61,0);
+ ctx.lineTo(W*.61,H);
+ ctx.stroke();
+ ctx.setLineDash([]);
+
+ for(let i=0;i<9;i++){
+  let y=(i*130+road*1.5)%H;
+  for(let x of [W*.08,W*.91]){
+   ctx.fillStyle="#754a27";
+   ctx.fillRect(x-4,y,8,30);
+   ctx.fillStyle="#176d32";
+   ctx.beginPath();
+   ctx.arc(x,y,19,0,Math.PI*2);
+   ctx.fill();
+  }
+ }
+}
+
+function person(x,y,shirt,talk){
+ // legs
+ ctx.strokeStyle="#202020";
+ ctx.lineWidth=7;
+ ctx.lineCap="round";
+ ctx.beginPath();
+ ctx.moveTo(x-5,y+23);
+ ctx.lineTo(x-12,y+43+Math.sin(frame*.3)*3);
+ ctx.moveTo(x+5,y+23);
+ ctx.lineTo(x+12,y+43-Math.sin(frame*.3)*3);
+ ctx.stroke();
+
+ // body
+ rounded(x-12,y-2,24,30,6,shirt);
+
+ // arms
+ ctx.strokeStyle=shirt;
+ ctx.lineWidth=6;
+ ctx.beginPath();
+ ctx.moveTo(x-10,y+5);
+ ctx.lineTo(x-23,y+18);
+ ctx.moveTo(x+10,y+5);
+ ctx.lineTo(x+23,y+18);
+ ctx.stroke();
+
+ // face
+ ctx.fillStyle="#bd835f";
+ ctx.beginPath();
+ ctx.arc(x,y-14,14,0,Math.PI*2);
+ ctx.fill();
+
+ // hair
+ ctx.fillStyle="#181818";
+ ctx.beginPath();
+ ctx.arc(x,y-21,12,Math.PI,Math.PI*2);
+ ctx.fill();
+
+ // eyes
+ ctx.fillStyle="#111";
+ ctx.fillRect(x-5,y-15,3,3);
+ ctx.fillRect(x+4,y-15,3,3);
+
+ if(talk)say(x,y-44,talk);
+}
+
+function bike(x,y){
+ // wheels
+ ctx.strokeStyle="#111";
+ ctx.lineWidth=5;
+ ctx.beginPath();
+ ctx.arc(x-23,y+15,15,0,Math.PI*2);
+ ctx.arc(x+27,y+15,15,0,Math.PI*2);
+ ctx.stroke();
+
+ // frame
+ ctx.strokeStyle="#e83c28";
+ ctx.lineWidth=8;
+ ctx.beginPath();
+ ctx.moveTo(x-23,y+15);
+ ctx.lineTo(x,y-5);
+ ctx.lineTo(x+27,y+15);
+ ctx.lineTo(x-23,y+15);
+ ctx.stroke();
+
+ // seat and lights
+ rounded(x-10,y-15,28,8,3,"#222");
+ rounded(x+24,y+5,10,7,2,"#ffe45b");
+
+ // rider
+ person(x,y-35,"#187bd4","");
+}
+
+function drawBottle(x,y){
+ rounded(x-10,y-15,20,29,5,"#f9c42e");
+ rounded(x-5,y-21,10,7,2,"#a75e00");
+ ctx.fillStyle="#fff";
+ ctx.font="bold 8px Arial";
+ ctx.textAlign="center";
+ ctx.fillText("OIL",x,y+3);
+}
+
+function pipe(x,y){
+ ctx.strokeStyle="#c1cbd0";
+ ctx.lineWidth=6;
+ ctx.lineCap="round";
+ ctx.beginPath();
+ ctx.moveTo(x,y);
+ ctx.lineTo(x+35,y+10);
+ ctx.lineTo(x+35,y+33);
+ ctx.stroke();
+}
+
+function car(x,y,color){
+ rounded(x-25,y-39,50,78,9,color);
+ rounded(x-18,y-28,36,19,4,"#a9d8e9");
+ rounded(x-18,y+8,36,15,4,"#a9d8e9");
+
+ ctx.fillStyle="#171717";
+ ctx.fillRect(x-29,y-25,6,18);
+ ctx.fillRect(x+23,y-25,6,18);
+ ctx.fillRect(x-29,y+13,6,18);
+ ctx.fillRect(x+23,y+13,6,18);
+
+ ctx.fillStyle="#fff2a1";
+ ctx.fillRect(x-18,y+32,9,4);
+ ctx.fillRect(x+9,y+32,9,4);
+}
+
+function intro(){
+ drawRoad();
+
+ // জাহিদ বাইক নিয়ে দাঁড়িয়ে
+ bike(W*.34,H*.68);
+ say(W*.34,H*.68-65,"জাহিদ: বাইক নিয়ে দাঁড়িয়ে আছি!");
+
+ // মেশকাতের আগমন
+ let tx=W*.68;
+ person(tx,H*.64,"#e83c31",
+ frame<65?"মেশকাত: আস্তে আস্তে আসি!":"তেল নিচ্ছি!");
+
+ if(frame>65){
+  pipe(tx-35,H*.64-5);
+  drawBottle(tx+35,H*.64+35);
+
+  // তেলের ধারা
+  ctx.strokeStyle="#ffc62b";
+  ctx.lineWidth=4;
+  ctx.beginPath();
+  ctx.moveTo(tx-35,H*.64+30);
+  ctx.quadraticCurveTo(W*.48,H*.70,W*.34+15,H*.68+12);
+  ctx.stroke();
+
+  oil++;
+  if(frame%4===0){
+   ctx.fillStyle="#ffce25";
+   ctx.beginPath();
+   ctx.arc(W*.34+15,H*.68+12,3,0,Math.PI*2);
+   ctx.fill();
+  }
+ }
+
+ if(frame>175){
+  phase="run";
+  frame=0;
+ }
+}
+
+function runScene(){
+ drawRoad();
+
+ // জাহিদের বাইক
+ bike(W*.34,H*.68);
+ say(W*.34,H*.68-65,"জাহিদ: আরে! আমার তেল!");
+
+ // মেশকাত পালাচ্ছে
+ let tx=W*.66+Math.sin(frame*.07)*8;
+ person(tx,H*.62,"#e83c31","মেশকাত: পালাই!");
+ drawBottle(tx+28,H*.61);
+
+ if(frame>70){
+  phase="chase";
+  frame=0;
+  cars=[];
+  bottles=[];
+ }
+}
+
+function chase(){
+ drawRoad();
+
+ road+=9;
+
+ // গাড়ি তৈরি
+ if(frame%55===0){
+  cars.push({
+   lane:Math.floor(Math.random()*3),
+   y:-50,
+   color:colors[Math.floor(Math.random()*3)]
+  });
+ }
+
+ // তেলের বোতল তৈরি
+ if(frame%45===0){
+  bottles.push({
+   lane:Math.floor(Math.random()*3),
+   y:-30
+  });
+ }
+
+ // গাড়ি চলবে
+ cars.forEach(c=>{
+  c.y+=9;
+  car(X(c.lane),c.y,c.color);
+ });
+
+ // বোতল
+ bottles.forEach(b=>{
+  b.y+=9;
+  drawBottle(X(b.lane),b.y);
+ });
+
+ // সামনে মেশকাত
+ let tx=X(1)+Math.sin(frame*.05)*8;
+ person(tx,H*.30,"#e83c31","মেশকাত: ধরতে পারবি না!");
+ drawBottle(tx+28,H*.29);
+
+ // পেছনে জাহিদ বাইক নিয়ে
+ bike(X(lane),H*.72);
+ say(X(lane),H*.72-65,"জাহিদ: দাঁড়া মেশকাত!");
+
+ // বোতল সংগ্রহ
+ bottles=bottles.filter(b=>{
+  if(b.lane===lane && Math.abs(b.y-H*.72)<38){
+   score+=10;
+   collected++;
+   updateScore();
+   return false;
+  }
+  return b.y<H+40;
+ });
+
+ // গাড়ির ধাক্কা
+ for(let c of cars){
+  if(c.lane===lane && Math.abs(c.y-H*.72)<47){
+   endGame();
+   return;
+  }
+ }
+
+ cars=cars.filter(c=>c.y<H+70);
+}
+
+function updateScore(){
+ document.getElementById("score").textContent=
+ "পয়েন্ট: "+score;
+}
+
+function endGame(){
+ running=false;
+ gameOver=true;
+ ctx.fillStyle="#ffdd57";
+ ctx.font="bold 23px Arial";
+ ctx.textAlign="center";
+ ctx.fillText("GAME OVER",W/2,H*.48);
+ ctx.font="bold 14px Arial";
+ ctx.fillText("মোট পয়েন্ট: "+score,W/2,H*.48+30);
+}
+
+function draw(){
+ ctx.clearRect(0,0,W,H);
+
+ if(phase==="intro")intro();
+ else if(phase==="run")runScene();
+ else if(phase==="chase")chase();
+}
+
+function loop(timestamp){
+ if(!running)return;
+
+ if(!lastTime)lastTime=timestamp;
+ let delta=Math.min((timestamp-lastTime)/16.67,2);
+ lastTime=timestamp;
+
+ frame+=delta;
+
+ if(phase==="chase"){
+  road+=9*delta;
+ }
+ draw();
+
+ if(running)requestAnimationFrame(loop);
+}
+
+function start(){
+ if(running||gameOver)return;
+ running=true;
+ lastTime=0;
+ requestAnimationFrame(loop);
+}
+
+function reset(){
+ running=false;
+ gameOver=false;
+ phase="intro";
+ frame=0;
+ road=0;
+ score=0;
+ lane=1;
+ oil=0;
+ collected=0;
+ cars=[];
+ bottles=[];
+ lastTime=0;
+ updateScore();
+ draw();
+}
+
+function left(){
+ if(phase==="chase" && running){
+  lane=Math.max(0,lane-1);
+ }
+}
+
+function right(){
+ if(phase==="chase" && running){
+  lane=Math.min(2,lane+1);
+ }
+}
+
+document.getElementById("start").onclick=start;
+document.getElementById("reset").onclick=reset;
+document.getElementById("left").addEventListener("pointerdown",left);
+document.getElementById("right").addEventListener("pointerdown",right);
+
+document.addEventListener("keydown",e=>{
+ if(e.key==="ArrowLeft")left();
+ if(e.key==="ArrowRight")right();
+});
+
+draw();
+</script>
+</body>
+</html>
